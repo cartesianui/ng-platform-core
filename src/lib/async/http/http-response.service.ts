@@ -154,6 +154,31 @@ export class HttpResponseService {
     setTimeout(() => location.reload(), HttpResponseService.MAINTENANCE_RELOAD_DELAY_MS);
   }
 
+  /**
+   * The account pages a signed-out visitor must be able to open: login,
+   * register, set-password (the invite link we email), forgot/reset password.
+   *
+   * Every app boots with an unconditional `GET /profile` (SessionService.init).
+   * Signed out, that answers 401, the refresh call fails too, and the 401 path
+   * below used to send the browser to `/`, which routes on to login. On a cold
+   * browser that turned an invited user's first click into the Sign in page.
+   * Private routes keep the redirect; their RouteGuard also sends a signed-out
+   * user to login.
+   *
+   * Read from the hash first (the apps use HashLocationStrategy, where
+   * pathname is always `/`), then the pathname for path-routed apps.
+   */
+  private static readonly PUBLIC_ACCOUNT_ROUTE = /^\/?account\/(login|register|set-password|forgot-password|reset-password|invite)(?:[/?#]|$)/;
+
+  private static onPublicAccountRoute(): boolean {
+    try {
+      const hashRoute = (location.hash || '').replace(/^#/, '');
+      return HttpResponseService.PUBLIC_ACCOUNT_ROUTE.test(hashRoute || location.pathname);
+    } catch {
+      return false;
+    }
+  }
+
   private clearRedirectGuard(): void {
     try {
       sessionStorage.removeItem(HttpResponseService.REDIRECT_ATTEMPTED_KEY);
@@ -215,7 +240,10 @@ export class HttpResponseService {
         break;
     }
 
-    if(response.status === 401) {
+    if(response.status === 401 && HttpResponseService.onPublicAccountRoute()) {
+      // Being signed out is the expected state here, so no toast and no redirect.
+      this.logError(error);
+    } else if(response.status === 401) {
       self.handleUnAuthorizedResponse(self.showError(error), redirectUrl ?? '/');
     } else if (response.status === 503) {
       this.logError(error);
