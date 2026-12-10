@@ -156,7 +156,8 @@ export class HttpResponseService {
 
   /**
    * The account pages a signed-out visitor must be able to open: login,
-   * register, set-password (the invite link we email), forgot/reset password.
+   * register, set-password (the invite link we email), forgot/reset password,
+   * and the top-level company sign-up `register-tenant`.
    *
    * Every app boots with an unconditional `GET /profile` (SessionService.init).
    * Signed out, that answers 401, the refresh call fails too, and the 401 path
@@ -168,7 +169,7 @@ export class HttpResponseService {
    * Read from the hash first (the apps use HashLocationStrategy, where
    * pathname is always `/`), then the pathname for path-routed apps.
    */
-  private static readonly PUBLIC_ACCOUNT_ROUTE = /^\/?account\/(login|register|set-password|forgot-password|reset-password|invite)(?:[/?#]|$)/;
+  private static readonly PUBLIC_ACCOUNT_ROUTE = /^\/?(?:account\/(?:login|register|set-password|forgot-password|reset-password|invite)|register-tenant)(?:[/?#]|$)/;
 
   private static onPublicAccountRoute(): boolean {
     try {
