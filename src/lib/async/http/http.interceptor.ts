@@ -29,6 +29,10 @@ export class CartesianHttpInterceptor implements HttpInterceptor {
           // refresh flow — see SKIP_AUTH_REFRESH doc comment.
           if (error.status === 401 && !request.context.get(SKIP_AUTH_REFRESH)) {
             return this.tryAuthWithRefreshToken(request, next, error);
+          } else if (error.status === 401) {
+            // The refresh call itself was refused. Its caller turns that into "not signed in"
+            // and the request that started it reports it, so it is not reported twice.
+            return throwError(() => error);
           } else {
             return this.handleErrorResponse(error);
           }
@@ -75,6 +79,11 @@ export class CartesianHttpInterceptor implements HttpInterceptor {
             // doesn't resend the same doomed token and repeat this whole
             // cycle (extra error toast + redundant redirect attempt) on
             // every subsequent reload.
+            // A session that existed has ended: the sign-in page says so once. A cold visit
+            // (no token) stays silent.
+            if (this._tokenService.getToken()) {
+              HttpResponseService.markSessionEnded();
+            }
             this._tokenService.clearToken();
             this._tokenService.clearRefreshToken();
             return this.handleErrorResponse(error);

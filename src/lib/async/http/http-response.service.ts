@@ -89,6 +89,33 @@ export class HttpResponseService {
   private static readonly REDIRECT_ATTEMPTED_KEY = 'ct.auth.redirectAttempted';
 
   /**
+   * sessionStorage key: a signed-in session has just ended (its access token and its refresh
+   * token were both refused). Set by the HTTP interceptor; read once by the sign-in page, which
+   * shows "Your session has ended. Please sign in again." A cold visit, with no token at all,
+   * never sets it, so it shows nothing.
+   */
+  private static readonly SESSION_ENDED_KEY = 'ct.auth.sessionEnded';
+
+  static markSessionEnded(): void {
+    try {
+      sessionStorage.setItem(HttpResponseService.SESSION_ENDED_KEY, '1');
+    } catch {
+      // sessionStorage unavailable: the sign-in page just shows no notice.
+    }
+  }
+
+  /** True once after markSessionEnded(); the flag is cleared as it is read. */
+  static consumeSessionEnded(): boolean {
+    try {
+      const ended = sessionStorage.getItem(HttpResponseService.SESSION_ENDED_KEY) === '1';
+      sessionStorage.removeItem(HttpResponseService.SESSION_ENDED_KEY);
+      return ended;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * sessionStorage key guarding against a RELOAD loop on 503.
    *
    * During a maintenance window Traefik answers every hostname in the zone
@@ -245,7 +272,10 @@ export class HttpResponseService {
       // Being signed out is the expected state here, so no toast and no redirect.
       this.logError(error);
     } else if(response.status === 401) {
-      self.handleUnAuthorizedResponse(self.showError(error), redirectUrl ?? '/');
+      // No toast: being signed out is not something the user did wrong, and they are sent to
+      // sign-in anyway. A session that ended is told there, once (markSessionEnded()).
+      this.logError(error);
+      self.redirect(redirectUrl ?? '/');
     } else if (response.status === 503) {
       this.logError(error);
       self.handleMaintenanceResponse(error);
