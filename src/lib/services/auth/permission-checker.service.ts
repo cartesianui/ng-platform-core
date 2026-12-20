@@ -97,7 +97,14 @@ export class PermissionCheckerService {
     // filter effect) re-run when the bundle is reloaded — see `refresh()`.
     this.version();
 
-    return (cartesian.auth.grantedPermissions as unknown as string[]) ?? [];
+    // Until the bundle has loaded (first screen after sign-in, or a bundle
+    // request that failed on an expired sign-in) `@cartesianui/js` holds its
+    // own default here, `{}`, not an array — and `{}.includes` threw
+    // "includes is not a function" from the nav filter. Anything that is not
+    // an array means "nothing granted yet".
+    const granted: unknown = cartesian.auth.grantedPermissions;
+
+    return Array.isArray(granted) ? (granted as string[]) : [];
   }
 
   /**
