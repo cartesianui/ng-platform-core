@@ -1,8 +1,9 @@
-import { HTTP_INTERCEPTORS, HttpClient, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { HTTP_INTERCEPTORS, HttpClient, HttpContext, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AppConfig } from '../../app-config';
 import { HttpRefreshTokenService, MessageService, NotifyService, RefreshTokenService } from '../../services';
+import { SKIP_ERROR_TOAST } from './http-context-tokens';
 import { HttpResponseService } from './http-response.service';
 import { CartesianHttpInterceptor } from './http.interceptor';
 
@@ -66,5 +67,40 @@ describe('CartesianHttpInterceptor, refused refresh call', () => {
     backend.expectOne('/v1/reports').flush({ message: 'This action is unauthorized.' }, { status: 403, statusText: 'x', ...json });
 
     expect(notify.error).toHaveBeenCalledTimes(1);
+  });
+
+  describe('SKIP_ERROR_TOAST', () => {
+    const quiet = { context: new HttpContext().set(SKIP_ERROR_TOAST, true) };
+
+    [409, 422, 500].forEach((status) => {
+      it(`shows no toast for a ${status} the caller shows itself, and still hands it the server's sentence`, () => {
+        const failed = jasmine.createSpy('failed');
+        http.post('/v1/ai/chat', {}, quiet).subscribe({ error: failed });
+
+        backend.expectOne('/v1/ai/chat').flush({ message: 'This question was already answered.', errors: [] }, { status, statusText: 'x', ...json });
+
+        expect(notify.error).not.toHaveBeenCalled();
+        const err = failed.calls.mostRecent().args[0];
+        expect(err.status).toBe(status);
+        expect(err.error.message).toBe('This question was already answered.');
+      });
+    });
+
+    it('still sends a quiet request to sign-in on 401', () => {
+      http.post('/v1/ai/chat', {}, quiet).subscribe({ error: () => undefined });
+
+      backend.expectOne('/v1/ai/chat').flush({ message: 'Unauthenticated.' }, { status: 401, statusText: 'x', ...json });
+      backend.expectOne(refreshUrl).flush({ message: 'Unauthenticated.' }, { status: 401, statusText: 'x', ...json });
+
+      expect(redirect).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves every other request toasting as before', () => {
+      http.post('/v1/ai/chat', {}).subscribe({ error: () => undefined });
+
+      backend.expectOne('/v1/ai/chat').flush({ message: 'Server Error' }, { status: 500, statusText: 'x', ...json });
+
+      expect(notify.error).toHaveBeenCalledTimes(1);
+    });
   });
 });
