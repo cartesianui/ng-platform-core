@@ -33,6 +33,7 @@ export class CartesianHttpInterceptor implements HttpInterceptor {
             // The refresh call itself was refused: 401 for a dead refresh token, 403 when the
             // browser holds none at all (a cold visit). Its caller turns either into "not signed
             // in" and the request that started it reports it, so it is not reported twice.
+            // Sign-out carries the same mark: a refusal there never stops the sign-out.
             return throwError(() => error);
           } else {
             return this.handleErrorResponse(error);
