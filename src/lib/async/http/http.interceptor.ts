@@ -6,7 +6,7 @@ import { AppConfig } from '../../app-config';
 import { TokenService, RefreshTokenService, UtilsService } from '../../services';
 import { HttpResponseService } from './http-response.service';
 import { HTTP_HEADER_CONTRIBUTORS } from './header-contributor';
-import { SKIP_AUTH_REFRESH } from './http-context-tokens';
+import { SKIP_AUTH_REFRESH, SKIP_ERROR_TOAST } from './http-context-tokens';
 
 declare const cartesian: any;
 
@@ -36,7 +36,7 @@ export class CartesianHttpInterceptor implements HttpInterceptor {
             // Sign-out carries the same mark: a refusal there never stops the sign-out.
             return throwError(() => error);
           } else {
-            return this.handleErrorResponse(error);
+            return this.handleErrorResponse(error, request.context.get(SKIP_ERROR_TOAST));
           }
         }
       }),
@@ -245,7 +245,12 @@ export class CartesianHttpInterceptor implements HttpInterceptor {
     return of(event);
   }
 
-  protected handleErrorResponse(response: HttpErrorResponse): Observable<any> {
+  /**
+   * @param skipToast the request carries SKIP_ERROR_TOAST: its caller shows the refusal
+   *        itself. The toast is skipped; a 401 (sign-in redirect) and a 503 (maintenance)
+   *        are still handled, and the HttpErrorResponse is thrown as always.
+   */
+  protected handleErrorResponse(response: HttpErrorResponse, skipToast = false): Observable<any> {
     return this._httpResponseService.extractContent(response.error).pipe(
       switchMap((json) => {
         const errorBody = json == '' || json == 'null' ? {} : JSON.parse(json);
@@ -261,7 +266,11 @@ export class CartesianHttpInterceptor implements HttpInterceptor {
           // option A landed, so the ~45 components already reading `err?.__status ?? err?.status`
           // keep working from either side — `err.error.__status` and `err.status` now agree.
           (cartesianResponse as any).__status = response.status;
-
+        }
+        const quiet = skipToast && response.status !== 401 && response.status !== 503;
+        if (quiet) {
+          // The caller shows this refusal itself (SKIP_ERROR_TOAST): no toast on top.
+        } else if (cartesianResponse) {
           this._httpResponseService.handleCartesianResponse(cloneResponse, cartesianResponse);
         } else {
           this._httpResponseService.handleErrorResponse(cloneResponse);
