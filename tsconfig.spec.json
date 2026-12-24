@@ -6,6 +6,6 @@
     "experimentalDecorators": true,
     "types": ["jasmine", "node"]
   },
-  "files": ["src/test.ts"],
+  "files": ["src/test.ts", "../../../node_modules/@cartesianui/js/cartesian.d.ts"],
   "include": ["**/*.spec.ts", "**/*.d.ts"]
 }

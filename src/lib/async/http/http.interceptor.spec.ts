@@ -1,0 +1,70 @@
+import { HTTP_INTERCEPTORS, HttpClient, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { AppConfig } from '../../app-config';
+import { HttpRefreshTokenService, MessageService, NotifyService, RefreshTokenService } from '../../services';
+import { HttpResponseService } from './http-response.service';
+import { CartesianHttpInterceptor } from './http.interceptor';
+
+/**
+ * Signed out, the app boots with GET /profile (401) and then tries the refresh call. That call answers 401 for a dead
+ * refresh token and 403 when the browser holds none. Neither is the user's doing, so neither may show a message.
+ */
+describe('CartesianHttpInterceptor, refused refresh call', () => {
+  let http: HttpClient;
+  let backend: HttpTestingController;
+  let notify: jasmine.SpyObj<NotifyService>;
+  let redirect: jasmine.Spy;
+
+  beforeEach(() => {
+    // The browser global the apps load from @cartesianui/js: signed out, so no token and no cookies.
+    const nothing = () => null;
+    (globalThis as any).cartesian = {
+      auth: { getToken: nothing, clearToken: nothing, clearRefreshToken: nothing },
+      utils: { getCookieValue: nothing },
+      tenancy: { tenantIdCookieName: 'Tenant-Id' },
+      log: { error: nothing, warn: nothing }
+    };
+    notify = jasmine.createSpyObj('NotifyService', ['error']);
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClientTesting(),
+        { provide: HTTP_INTERCEPTORS, useClass: CartesianHttpInterceptor, multi: true },
+        { provide: RefreshTokenService, useClass: HttpRefreshTokenService },
+        { provide: NotifyService, useValue: notify },
+        { provide: MessageService, useValue: notify }
+      ]
+    });
+    http = TestBed.inject(HttpClient);
+    backend = TestBed.inject(HttpTestingController);
+    redirect = spyOn(TestBed.inject(HttpResponseService), 'redirect');
+  });
+
+  afterEach(() => backend.verify());
+
+  const json = { headers: { 'Content-Type': 'application/json' } };
+  const refreshUrl = `${AppConfig.remoteServiceBaseUrl}/clients/web/refresh`;
+
+  [401, 403].forEach((status) => {
+    it(`shows no message when the refresh call answers ${status}, and still goes to sign-in once`, () => {
+      const failed = jasmine.createSpy('failed');
+      http.get('/v1/profile').subscribe({ error: failed });
+
+      backend.expectOne('/v1/profile').flush({ message: 'Unauthenticated.' }, { status: 401, statusText: 'x', ...json });
+      backend.expectOne(refreshUrl).flush({ message: 'This action is unauthorized.' }, { status, statusText: 'x', ...json });
+
+      expect(notify.error).not.toHaveBeenCalled();
+      expect(redirect).toHaveBeenCalledTimes(1);
+      expect(failed.calls.mostRecent().args[0].status).toBe(401);
+    });
+  });
+
+  it('still tells a signed-in user about a refused action', () => {
+    http.get('/v1/reports').subscribe({ error: () => undefined });
+
+    backend.expectOne('/v1/reports').flush({ message: 'This action is unauthorized.' }, { status: 403, statusText: 'x', ...json });
+
+    expect(notify.error).toHaveBeenCalledTimes(1);
+  });
+});
