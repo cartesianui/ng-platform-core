@@ -104,3 +104,48 @@ describe('CartesianHttpInterceptor, refused refresh call', () => {
     });
   });
 });
+
+/** The password links are opened from an email, often in a browser that is still signed in. */
+describe('CartesianHttpInterceptor, password links while signed in', () => {
+  let http: HttpClient;
+  let backend: HttpTestingController;
+
+  beforeEach(() => {
+    const nothing = () => null;
+    (globalThis as any).cartesian = {
+      auth: { getToken: () => 'signed-in', clearToken: nothing, clearRefreshToken: nothing },
+      utils: { getCookieValue: nothing },
+      tenancy: { tenantIdCookieName: 'Tenant-Id' },
+      log: { error: nothing, warn: nothing }
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClientTesting(),
+        { provide: HTTP_INTERCEPTORS, useClass: CartesianHttpInterceptor, multi: true },
+        { provide: NotifyService, useValue: {} },
+        { provide: MessageService, useValue: {} }
+      ]
+    });
+    http = TestBed.inject(HttpClient);
+    backend = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => backend.verify());
+
+  ['/v1/reset-password', '/v1/forgot-password', '/v1/set-password'].forEach((url) => {
+    it(`sends ${url} without the sign-in token`, () => {
+      http.post(url, {}).subscribe();
+      const call = backend.expectOne(url);
+      expect(call.request.headers.has('Authorization')).toBeFalse();
+      call.flush({});
+    });
+  });
+
+  it('still sends the token with every other call', () => {
+    http.post('/v1/profile', {}).subscribe();
+    const call = backend.expectOne('/v1/profile');
+    expect(call.request.headers.get('Authorization')).toBe('Bearer signed-in');
+    call.flush({});
+  });
+});
