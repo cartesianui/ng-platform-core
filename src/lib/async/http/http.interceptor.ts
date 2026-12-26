@@ -10,6 +10,12 @@ import { SKIP_AUTH_REFRESH, SKIP_ERROR_TOAST } from './http-context-tokens';
 
 declare const cartesian: any;
 
+/**
+ * The password links work without a sign-in, and the server's `guest` rule turns away a call that carries one: opened in a
+ * browser still signed in, the link did nothing. These calls go out without the token.
+ */
+const GUEST_CALL = /\/(reset|forgot|set)-password(\?|$)/;
+
 @Injectable()
 export class CartesianHttpInterceptor implements HttpInterceptor {
   private _httpResponseService: HttpResponseService;
@@ -112,7 +118,9 @@ export class CartesianHttpInterceptor implements HttpInterceptor {
     modifiedHeaders = request.headers.set('Pragma', 'no-cache').set('Cache-Control', 'no-cache').set('Expires', 'Sat, 01 Jan 2000 00:00:00 GMT');
 
     modifiedHeaders = this.addXRequestedWithHeader(modifiedHeaders);
-    modifiedHeaders = this.addAuthorizationHeaders(modifiedHeaders);
+    if (!GUEST_CALL.test(request.url)) {
+      modifiedHeaders = this.addAuthorizationHeaders(modifiedHeaders);
+    }
     modifiedHeaders = this.addAcceptLanguageHeader(modifiedHeaders);
     modifiedHeaders = this.addTenantIdHeader(modifiedHeaders);
     modifiedHeaders = this.addTenantHostHeader(modifiedHeaders);
